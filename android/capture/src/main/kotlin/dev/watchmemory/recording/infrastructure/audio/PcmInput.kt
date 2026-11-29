@@ -8,9 +8,10 @@ import android.media.AudioDeviceInfo
 import android.os.SystemClock
 import dev.watchmemory.recording.domain.RecordingSource
 
-/** Mono signed 16-bit little-endian PCM. read returns a byte count. */
+/** Interleaved signed 16-bit little-endian PCM. read returns a byte count. */
 interface PcmInput {
     val audioSessionId: Int? get() = null
+    val channels: Int get() = 1
     val sampleRate: Int
     val deviceSampleRate: Int?
     val bufferSizeInFrames: Int
@@ -25,12 +26,13 @@ interface PcmInput {
 
 @SuppressLint("MissingPermission") // The activity and recording service check RECORD_AUDIO.
 fun androidPcmInput(source: RecordingSource, rate: Int, device: AudioDeviceInfo? = null,
-    sourceId: Int = AudioFormats.sourceId(source)): PcmInput {
-    val channel = AudioFormat.CHANNEL_IN_MONO
+    sourceId: Int = AudioFormats.sourceId(source), channels: Int = 1): PcmInput {
+    require(channels in 1..2)
+    val channel = if (channels == 2) AudioFormat.CHANNEL_IN_STEREO else AudioFormat.CHANNEL_IN_MONO
     val format = AudioFormat.ENCODING_PCM_16BIT
     val minimum = AudioRecord.getMinBufferSize(rate, channel, format)
     check(minimum > 0) { "Microphone does not support $rate Hz" }
-    val mic = AudioRecord(sourceId, rate, channel, format, maxOf(minimum * 2, rate * 2))
+    val mic = AudioRecord(sourceId, rate, channel, format, maxOf(minimum * 2, rate * channels * 2))
     if (mic.state != AudioRecord.STATE_INITIALIZED) {
         mic.release()
         error("Microphone initialization failed")
@@ -41,6 +43,7 @@ fun androidPcmInput(source: RecordingSource, rate: Int, device: AudioDeviceInfo?
     }
     return object : PcmInput {
         override val audioSessionId get() = mic.audioSessionId
+        override val channels get() = mic.channelCount
         override val sampleRate get() = mic.sampleRate
         override val deviceSampleRate get() = mic.activeRecordingConfiguration?.format?.sampleRate
         override val bufferSizeInFrames get() = mic.bufferSizeInFrames

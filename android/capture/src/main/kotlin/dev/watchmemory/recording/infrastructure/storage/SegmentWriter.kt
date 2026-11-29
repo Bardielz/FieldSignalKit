@@ -1,5 +1,6 @@
 package dev.watchmemory.recording.infrastructure.storage
 
+import dev.watchmemory.recording.application.EncodedAudioFormat
 import dev.watchmemory.recording.application.RecordingWriter
 import java.io.BufferedOutputStream
 import java.io.Closeable
@@ -17,14 +18,21 @@ class SegmentWriter(
     private val directory: File,
     private val prefix: String,
     private val segmentUs: Long = 300_000_000,
-    private val sampleRate: Int = 16000,
+    sampleRate: Int = 16000,
     private val onClosed: (ClosedSegment) -> Unit
 ) : RecordingWriter {
-    private val rateIndex = when (sampleRate) {
-        16000 -> 8
-        24000 -> 6
-        48000 -> 3
-        else -> throw IllegalArgumentException("Unsupported sample rate: $sampleRate")
+    private val adtsRates = listOf(96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350)
+    private var encodedRate = sampleRate
+    private var rateIndex = adtsRates.indexOf(sampleRate).also { require(it >= 0) }
+    private var channels = 1
+
+    override fun configure(format: EncodedAudioFormat) {
+        val index = adtsRates.indexOf(format.sampleRate)
+        require(index >= 0 && format.channels in 1..2)
+        check(this.index == 0 || (encodedRate == format.sampleRate && channels == format.channels))
+        encodedRate = format.sampleRate
+        rateIndex = index
+        channels = format.channels
     }
     private var stream: FileOutputStream? = null
     private var buffered: BufferedOutputStream? = null
@@ -50,10 +58,10 @@ class SegmentWriter(
             digest = MessageDigest.getInstance("SHA-256")
         }
         val size = length + 7
-        // MPEG-4 AAC LC, selected frequency index, mono, one raw block per frame.
+        // MPEG-4 AAC LC, selected frequency index and channel count, one raw block per frame.
         header[0] = 0xff.toByte(); header[1] = 0xf1.toByte()
         header[2] = (0x40 or (rateIndex shl 2)).toByte()
-        header[3] = (0x40 or (size shr 11)).toByte()
+        header[3] = ((channels shl 6) or (size shr 11)).toByte()
         header[4] = (size shr 3).toByte()
         header[5] = (((size and 7) shl 5) or 0x1f).toByte(); header[6] = 0xfc.toByte()
         buffered!!.write(header)
@@ -71,6 +79,6 @@ class SegmentWriter(
         buffered = null
         try { buffer.flush(); closing.fd.sync() } finally { closing.close() }
         val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-        onClosed(ClosedSegment(name, firstUs, lastUs, bytes, hash, firstUs, lastUs + 1024L * 1_000_000 / sampleRate))
+        onClosed(ClosedSegment(name, firstUs, lastUs, bytes, hash, firstUs, lastUs + 1024L * 1_000_000 / encodedRate))
     }
 }

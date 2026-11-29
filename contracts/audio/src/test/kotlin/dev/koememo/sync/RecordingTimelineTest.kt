@@ -13,6 +13,7 @@ class RecordingTimelineTest {
         timeline.gate("pause", 16_000, 0, 0)
         timeline.gate("resume", 32_000, 16_000, 0)
         timeline.finish(48_000)
+        assertEquals(listOf(1_000_000L), timeline.discontinuitiesUs())
         assertEquals(MarkPosition.Omitted, timeline.locateFrame(16_000))
         assertEquals(MarkPosition.Audio("part.aac", 1000, "hash"), timeline.locateFrame(32_000))
         assertEquals(MarkPosition.Unknown, timeline.locateFrame(48_000))
