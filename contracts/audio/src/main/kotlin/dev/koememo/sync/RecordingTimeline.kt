@@ -133,6 +133,11 @@ class RunTimeline(val rate: Int, private val elapsedMs: Long, val wallMs: Long) 
         return wallAtFrame(frame)
     }
 
+    /** Media offsets (microseconds) where omitted capture time must reset acoustic context. */
+    fun discontinuitiesUs(): List<Long> = gaps.filter { it.end > it.start }.map {
+        (it.end - it.totalOmitted) * 1_000_000L / rate
+    }
+
     /** Candidate starts of audible intervals, including resumes within one encoded file. */
     fun audibleStarts(): List<Long> = spans.mapNotNull { timeAt(it.file, 0) } +
         gaps.mapNotNull { wallAtFrame(it.end) }

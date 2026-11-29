@@ -18,6 +18,7 @@ class AndroidCaptureBackend(
     private val matchesDevice: (WatchDevice) -> Boolean = { true },
     private val acceptsConfiguration: (RecordingConfiguration) -> Boolean = { true },
     private val openInput: (RecordingSource, Int) -> PcmInput = { source, rate -> androidPcmInput(source, rate) },
+    private val useNegotiatedInput: Boolean = false,
     private val findEncoder: (MediaFormat) -> String? = { format ->
         MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
     }
@@ -26,7 +27,7 @@ class AndroidCaptureBackend(
     override fun supports(configuration: RecordingConfiguration) = acceptsConfiguration(configuration)
 
     override fun record(request: CaptureRequest, writer: RecordingWriter) {
-        val (source, sampleRate, encoding, bitrate) = request.configuration
+        val (source, requestedRate, encoding, baseBitrate) = request.configuration
         val observer = request.observer
         val diagnostics = request.diagnostics
         val suppression = SessionNoiseSuppression()
@@ -37,15 +38,20 @@ class AndroidCaptureBackend(
         var micStarted = false
         var primaryFailure: Throwable? = null
         try {
-            mic = openInput(source, sampleRate)
-            check(mic.sampleRate == sampleRate) { "Unexpected client sample rate: ${mic.sampleRate}" }
+            mic = openInput(source, requestedRate)
+            val sampleRate = mic.sampleRate
+            val channels = mic.channels
+            val frameBytes = 2 * channels
+            val bitrate = baseBitrate * channels
+            check(channels == 1 || (useNegotiatedInput && channels == 2 && encoding == RecordingEncoding.AAC && !request.configuration.quietGate))
+            check(useNegotiatedInput || sampleRate == requestedRate) { "Unexpected client sample rate: ${mic.sampleRate}" }
             // Read 128 ms at a time even when the codec accepts smaller input buffers.
-            val pcm = ByteArray(sampleRate * 2 * 128 / 1000)
+            val pcm = ByteArray((sampleRate * 128 / 1000) * frameBytes)
             val gate = if (request.configuration.quietGate) QuietGate(sampleRate) else null
             var micSilenced: Boolean? = null
             var inputPcm = pcm
             var direct = request.configuration.directPcm && gate == null
-            val format = MediaFormat.createAudioFormat(AudioFormats.mime(encoding), sampleRate, 1).apply {
+            val format = MediaFormat.createAudioFormat(AudioFormats.mime(encoding), sampleRate, channels).apply {
                 if (encoding == RecordingEncoding.AAC) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, pcm.size)
@@ -71,7 +77,8 @@ class AndroidCaptureBackend(
             }
             mic.start()
             micStarted = true
-            observer.configured(mapOf("capture_backend" to id, "requested_sample_rate" to sampleRate,
+            observer.configured(mapOf("capture_backend" to id, "requested_sample_rate" to (if (useNegotiatedInput) sampleRate else requestedRate),
+                "client_channels" to channels,
                 "client_sample_rate" to mic.sampleRate,
                 "device_sample_rate" to (mic.deviceSampleRate ?: 0),
                 "audio_record_buffer_frames" to mic.bufferSizeInFrames,
@@ -121,7 +128,7 @@ class AndroidCaptureBackend(
                     if (!direct && offset == pending && !request.stopping()) {
                         pending = diagnostics.measure(RecordingStage.CAPTURE_READ) { mic.read(pcm) }
                         offset = 0
-                        if (pending <= 0 || pending % 2 != 0) throw IOException("Microphone read error: $pending")
+                        if (pending <= 0 || pending % frameBytes != 0) throw IOException("Microphone read error: $pending")
                         reportLevel(pending)
                         if (gate != null) {
                             val now = SystemClock.elapsedRealtime()
@@ -163,13 +170,13 @@ class AndroidCaptureBackend(
                     if (slot >= 0) {
                         val input = checkNotNull(codec.getInputBuffer(slot))
                         input.clear()
-                        val capacity = min(pcm.size, input.remaining()) and -2
+                        val capacity = min(pcm.size, input.remaining()) / frameBytes * frameBytes
                         check(capacity > 0) { "Encoder input buffer too small" }
                         val directCount = if (direct && !request.stopping() && input.isDirect)
                             diagnostics.measure(RecordingStage.CAPTURE_READ) { mic.readDirect(input, capacity) }
                         else null
                         if (directCount != null) {
-                            if (directCount !in 1..capacity || directCount % 2 != 0) throw IOException("Microphone read error: $directCount")
+                            if (directCount !in 1..capacity || directCount % frameBytes != 0) throw IOException("Microphone read error: $directCount")
                             if (samples == 0L) observer.configured(mapOf("direct_pcm_active" to true,
                                 "codec_slot_bytes" to input.capacity(), "first_read_bytes" to directCount))
                             reportLevel(directCount, input)
@@ -177,7 +184,7 @@ class AndroidCaptureBackend(
                             direct = false
                             observer.configured(mapOf("direct_pcm_fallback" to true))
                             pending = diagnostics.measure(RecordingStage.CAPTURE_READ) { mic.read(pcm) }
-                            if (pending <= 0 || pending % 2 != 0) throw IOException("Microphone read error: $pending")
+                            if (pending <= 0 || pending % frameBytes != 0) throw IOException("Microphone read error: $pending")
                             offset = 0
                             reportLevel(pending)
                         }
@@ -187,7 +194,7 @@ class AndroidCaptureBackend(
                             codec.queueInputBuffer(slot, 0, count, samples * 1_000_000 / sampleRate,
                                 if (count == 0) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
                         }
-                        samples += count / 2
+                        samples += count / frameBytes
                         if (directCount == null) offset += count
                         inputEnded = count == 0
                     }
@@ -199,9 +206,9 @@ class AndroidCaptureBackend(
                         val actual = codec.outputFormat
                         val encodedRate = actual.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         check((encodedRate == sampleRate || (encoding == RecordingEncoding.OPUS && encodedRate == 48000)) &&
-                            actual.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == 1) { "Unexpected encoder output format: $actual" }
+                            actual.getInteger(MediaFormat.KEY_CHANNEL_COUNT) == channels) { "Unexpected encoder output format: $actual" }
                         writer.configure(AudioFormats.encoded(actual))
-                        observer.configured(mapOf("encoded_sample_rate" to encodedRate, "encoded_channels" to 1))
+                        observer.configured(mapOf("encoded_sample_rate" to encodedRate, "encoded_channels" to channels))
                         continue
                     }
                     if (slot < 0) break

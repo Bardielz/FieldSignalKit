@@ -7,7 +7,7 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 | `:recording:domain` | Recording configuration, state and stop rules on the JVM |
 | `:recording:application` | Start, pause and resume use cases, capture ports, silence gating and diagnostics |
 | `:contracts:audio` | Segment integrity, recording timeline, sensor windows and the [versioned transfer protocol](contracts/README.md) |
-| `:android:capture` | Android microphone input, encoding and segmented AAC output |
+| `:android:capture` | Android microphone input, encoding and segmented AAC output. Mono by default, with opt-in negotiated mono/stereo AAC input. |
 | `:android:telemetry` | Battery observations, device metrics and sync diagnostics |
 
 ## Build
@@ -15,7 +15,7 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 Use JDK 17 and Android SDK Platform 35. From this repository run:
 
 ```sh
-./gradlew :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:assembleDebug :android:telemetry:assembleDebug
+./gradlew :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:testDebugUnitTest :android:capture:assembleDebug :android:telemetry:assembleDebug
 ```
 
 ## Use from another build
