@@ -22,6 +22,7 @@ class SyncMetrics(context: Context, private val side: String, private val sessio
     private val wallTimes = mutableMapOf<String, Long>()
     private val cpuTimes = mutableMapOf<String, Long>()
     private val payload = AtomicLong()
+    @Volatile var transport: String? = null
     private var phase = "setup"
     private var phaseStart = started
     private var cpuStart = Debug.threadCpuTimeNanos()
@@ -87,6 +88,7 @@ class SyncMetrics(context: Context, private val side: String, private val sessio
                 put("elapsed_ms", SystemClock.elapsedRealtime() - started)
                 put("uptime_ms", SystemClock.uptimeMillis() - startedUptime)
                 put("process_cpu_ms", Process.getElapsedCpuTime() - processStart)
+                transport?.let { put("transport", it) }
                 put("phase", phase)
                 put("payload_bytes", payload.get())
                 put("confirmed_segments", acknowledged)

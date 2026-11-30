@@ -22,7 +22,7 @@ import javax.net.ssl.*
  * Callers retain ownership of the control streams. Both peers commit the route before using it. */
 object WifiPeer {
     private const val SETUP_MS = 5000
-    private const val ALIAS = "fieldsignal-peer-tls-v1"
+    private const val ALIAS = "fieldsignal-peer-tls-ec-v1"
     private data class Link(val network: Network, val address: LinkAddress)
     private fun link(context: Context): Link? {
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -31,6 +31,12 @@ object WifiPeer {
         val address = cm.getLinkProperties(network)?.linkAddresses?.firstOrNull { it.address is Inet4Address } ?: return null
         return Link(network, address)
     }
+
+    private fun <T> trySetup(step: String, setup: () -> T): T? = try { setup() }
+        catch (error: Exception) {
+            android.util.Log.i("PeerTransport", "$step unavailable (${error.javaClass.simpleName})")
+            null
+        }
 
     private fun base64(bytes: ByteArray) = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
     private fun fingerprint(cert: X509Certificate) = base64(MessageDigest.getInstance("SHA-256").digest(cert.encoded))
@@ -42,7 +48,8 @@ object WifiPeer {
             KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
                 initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
                     .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                    .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512).build())
+                    // Conscrypt passes its precomputed TLS transcript digest to the EC signer.
+                    .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512).build())
                 generateKeyPair()
             }
         }
@@ -103,10 +110,10 @@ object WifiPeer {
     fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean): PeerStream? {
         val willing = input.readBoolean()
         val local = if (willing && preferWifi) link(context) else null
-        val id = local?.let { runCatching { identity() }.getOrNull() }
-        val listener = id?.let { runCatching {
+        val id = local?.let { trySetup("identity") { identity() } }
+        val listener = id?.let { trySetup("listen") {
             it.tls.serverSocketFactory.createServerSocket(0, 1, local!!.address.address) as SSLServerSocket
-        }.getOrNull() }
+        } }
         if (listener == null) { output.writeBoolean(false); output.flush(); return null }
         listener.use {
             val host = local!!.address.address.hostAddress!!
@@ -116,7 +123,7 @@ object WifiPeer {
             output.writeUTF(host); output.writeInt(it.localPort); output.writeUTF(id!!.pin); output.writeUTF(token); output.flush()
             var socket: SSLSocket? = null
             try {
-                val ok = runCatching {
+                val ok = trySetup("accept") {
                     it.soTimeout = SETUP_MS
                     val peer = it.accept() as SSLSocket
                     socket = peer
@@ -125,7 +132,7 @@ object WifiPeer {
                     require(request.firstOrNull() == "CONNECT $authority HTTP/1.1" &&
                         "Authorization: Bearer $token" in request)
                     send(peer, "HTTP/1.1 200 Connection Established\r\n\r\n")
-                }.isSuccess
+                } != null
                 val peerOk = input.readBoolean()
                 output.writeBoolean(ok && peerOk); output.flush()
                 if (ok && peerOk) return stream(requireNotNull(socket).apply { soTimeout = 120_000 }).also { socket = null }
@@ -142,7 +149,7 @@ object WifiPeer {
         var raw: Socket? = null
         var socket: SSLSocket? = null
         try {
-            val ok = runCatching {
+            val ok = trySetup("connect") {
                 requireNotNull(local)
                 val octets = host.split('.').map { it.toInt() }
                 require(octets.size == 4 && octets.all { it in 0..255 } && port in 1..65535)
@@ -161,7 +168,7 @@ object WifiPeer {
                 tls.startHandshake()
                 send(tls, "CONNECT $host:$port HTTP/1.1\r\nHost: $host:$port\r\nAuthorization: Bearer $token\r\n\r\n")
                 require(headers(tls).firstOrNull() == "HTTP/1.1 200 Connection Established")
-            }.isSuccess
+            } != null
             output.writeBoolean(ok); output.flush()
             val committed = input.readBoolean()
             if (ok && committed) return stream(requireNotNull(socket).apply { soTimeout = 120_000 }).also { socket = null; raw = null }
