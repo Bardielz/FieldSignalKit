@@ -9,6 +9,10 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 | `:contracts:audio` | Segment integrity, recording timeline, sensor windows and the [versioned transfer protocol](contracts/README.md) |
 | `:android:capture` | Android microphone input, encoding and segmented AAC output. Mono by default, with opt-in negotiated mono/stereo AAC input. |
 | `:android:telemetry` | Battery observations, device metrics and sync diagnostics |
+| `:android:peer-transport` | Duplex peer streams and optional pinned TLS over an existing IPv4 Wi-Fi network. No Google Play services dependency. |
+| `:android:wear-peer` | Reachable Wear peers, channel setup, cancellation and incoming-channel dispatch via Google Play services. |
+
+A consumer supplies capability names, channel paths, upgrade version, transfer policy and its payload protocol. Use `WearPeers` and `WearPeerListener` on a worker thread. Negotiate an upgrade only with peers advertising the matching application protocol version. After flushing existing protocol data, call `WifiPeer.host` and `WifiPeer.join` on opposite ends of the authenticated control stream. A null result on both ends leaves that stream usable; a control I/O failure terminates the attempt. Close both streams on cancellation. Wi-Fi negotiation opens a temporary listener on the phone’s active Wi-Fi address, pins the Android Keystore certificate via the control stream, and checks a one-time bearer secret before accepting an HTTPS CONNECT tunnel. No public proxy or discovery broadcasts are used.
 
 ## Build
 
