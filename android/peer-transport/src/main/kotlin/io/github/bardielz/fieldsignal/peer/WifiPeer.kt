@@ -23,13 +23,47 @@ import javax.net.ssl.*
 object WifiPeer {
     private const val SETUP_MS = 5000
     private const val ALIAS = "fieldsignal-peer-tls-ec-v1"
-    private data class Link(val network: Network, val address: LinkAddress)
+    private data class Link(val network: Network, val address: LinkAddress, val gateway: InetAddress?)
     private fun link(context: Context): Link? {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val network = cm.activeNetwork ?: return null
         if (cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) return null
-        val address = cm.getLinkProperties(network)?.linkAddresses?.firstOrNull { it.address is Inet4Address } ?: return null
-        return Link(network, address)
+        val properties = cm.getLinkProperties(network) ?: return null
+        val address = properties.linkAddresses.firstOrNull { it.address is Inet4Address } ?: return null
+        val gateway = properties.routes.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway
+        return Link(network, address, gateway)
+    }
+
+    private fun InetAddress.usableV4() = this is Inet4Address && !isAnyLocalAddress &&
+        !isLoopbackAddress && !isMulticastAddress && !address.all { it == (-1).toByte() }
+
+    internal data class Subnet(val address: InetAddress, val prefixLength: Int)
+    private fun LinkAddress.subnet() = Subnet(address, prefixLength)
+
+    private fun Subnet.onLink(peer: InetAddress): Boolean {
+        if (!address.usableV4() || !peer.usableV4() || prefixLength !in 1..32) return false
+        val localBits = java.nio.ByteBuffer.wrap(address.address).int
+        val peerBits = java.nio.ByteBuffer.wrap(peer.address).int
+        return (localBits xor peerBits) ushr (32 - prefixLength) == 0
+    }
+
+    internal fun listenAddresses(guest: Subnet, interfaces: List<Subnet>, gateway: InetAddress?): List<InetAddress> {
+        val matches = interfaces.filter { guest.onLink(it.address) && it.onLink(guest.address) }
+            .sortedByDescending { it.prefixLength }.map { it.address }
+        // Android can hide a tethering interface from ordinary apps. A hotspot client knows
+        // its gateway; binding that exact address only succeeds if the phone owns it.
+        val hotspot = gateway?.takeIf { guest.onLink(it) }
+        return (listOfNotNull(hotspot?.takeIf { it in matches }) + matches + listOfNotNull(hotspot)).distinct()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wifiAddresses(context: Context): List<Subnet> {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        return cm.allNetworks.filter {
+            val caps = cm.getNetworkCapabilities(it)
+            caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }.flatMap { cm.getLinkProperties(it)?.linkAddresses.orEmpty() }.map { it.subnet() }
     }
 
     private fun <T> trySetup(step: String, setup: () -> T): T? = try { setup() }
@@ -107,16 +141,25 @@ object WifiPeer {
         override fun close() = socket.close()
     }
 
-    fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean): PeerStream? {
+    @JvmOverloads
+    fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean, routeHints: Boolean = false): PeerStream? {
         val willing = input.readBoolean()
-        val local = if (willing && preferWifi) link(context) else null
-        val id = local?.let { trySetup("identity") { identity() } }
-        val listener = id?.let { trySetup("listen") {
-            it.tls.serverSocketFactory.createServerSocket(0, 1, local!!.address.address) as SSLServerSocket
+        val candidates = if (willing && routeHints) {
+            fun readAddress(): InetAddress = InetAddress.getByAddress(ByteArray(4).also(input::readFully))
+            val address = readAddress()
+            val prefix = input.readUnsignedByte()
+            val gateway = if (input.readBoolean()) readAddress() else null
+            if (preferWifi && prefix in 1..32) listenAddresses(Subnet(address, prefix), wifiAddresses(context), gateway)
+            else emptyList()
+        } else if (willing && preferWifi) listOfNotNull(link(context)?.address?.address) else emptyList()
+        val id = if (candidates.isEmpty()) null else trySetup("identity") { identity() }
+        val listener = id?.let { identity -> candidates.firstNotNullOfOrNull { address ->
+            trySetup("listen") { identity.tls.serverSocketFactory.createServerSocket(0, 1, address) as SSLServerSocket }
         } }
+        if (willing && preferWifi && candidates.isEmpty()) android.util.Log.i("PeerTransport", "no matching Wi-Fi subnet")
         if (listener == null) { output.writeBoolean(false); output.flush(); return null }
         listener.use {
-            val host = local!!.address.address.hostAddress!!
+            val host = it.inetAddress.hostAddress!!
             val authority = "$host:${it.localPort}"
             val token = base64(ByteArray(32).also(SecureRandom()::nextBytes))
             output.writeBoolean(true)
@@ -141,9 +184,17 @@ object WifiPeer {
         return null
     }
 
-    fun join(context: Context, input: DataInputStream, output: DataOutputStream, permitted: Boolean): PeerStream? {
+    @JvmOverloads
+    fun join(context: Context, input: DataInputStream, output: DataOutputStream, permitted: Boolean, routeHints: Boolean = false): PeerStream? {
         val local = if (permitted) link(context) else null
-        output.writeBoolean(local != null); output.flush()
+        output.writeBoolean(local != null)
+        if (local != null && routeHints) {
+            output.write(local.address.address.address)
+            output.writeByte(local.address.prefixLength)
+            output.writeBoolean(local.gateway != null)
+            local.gateway?.let { output.write(it.address) }
+        }
+        output.flush()
         if (!input.readBoolean()) return null
         val host = input.readUTF(); val port = input.readInt(); val pin = input.readUTF(); val token = input.readUTF()
         var raw: Socket? = null
@@ -154,11 +205,7 @@ object WifiPeer {
                 val octets = host.split('.').map { it.toInt() }
                 require(octets.size == 4 && octets.all { it in 0..255 } && port in 1..65535)
                 val address = InetAddress.getByAddress(octets.map(Int::toByte).toByteArray())
-                val onLink = (0 until local.address.prefixLength).all { bit ->
-                    val mask = 128 shr (bit % 8)
-                    ((address.address[bit / 8].toInt() xor local.address.address.address[bit / 8].toInt()) and mask) == 0
-                }
-                require(onLink && !address.isLoopbackAddress && !address.isMulticastAddress && !address.isAnyLocalAddress)
+                require(local.address.subnet().onLink(address)) { "Peer endpoint outside the local Wi-Fi subnet" }
                 val tcp = local.network.socketFactory.createSocket()
                 raw = tcp
                 tcp.connect(InetSocketAddress(address, port), SETUP_MS)
