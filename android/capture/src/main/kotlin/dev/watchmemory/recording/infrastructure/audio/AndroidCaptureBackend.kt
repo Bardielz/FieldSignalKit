@@ -100,7 +100,7 @@ class AndroidCaptureBackend(
                 if (now - lastLevel < 500) return
                 diagnostics.measure(RecordingStage.LEVEL) {
                     // Sample only at the meter cadence; bulk read avoids per-sample direct-buffer access.
-                    directBuffer?.get(pcm, 0, length)
+                    directBuffer?.duplicate()?.apply { position(0) }?.get(pcm, 0, length)
                     var sum = 0.0
                     for (i in 0 until length step 2) {
                         val value = ((pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8)).toShort().toDouble()
