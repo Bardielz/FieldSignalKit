@@ -7,6 +7,7 @@ import android.os.SystemClock
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.*
+import io.github.bardielz.fieldsignalkit.media.Pcm
 
 interface VoiceScorer : AutoCloseable {
     fun score(pcm: ByteArray, size: Int): Float
@@ -101,12 +102,7 @@ class AndroidCaptureBackend(
                 diagnostics.measure(RecordingStage.LEVEL) {
                     // Sample only at the meter cadence; bulk read avoids per-sample direct-buffer access.
                     directBuffer?.duplicate()?.apply { position(0) }?.get(pcm, 0, length)
-                    var sum = 0.0
-                    for (i in 0 until length step 2) {
-                        val value = ((pcm[i].toInt() and 255) or (pcm[i + 1].toInt() shl 8)).toShort().toDouble()
-                        sum += value * value
-                    }
-                    observer.level(20 * log10(max(1.0, sqrt(sum / (length / 2))) / 32768.0))
+                    observer.level(Pcm.dbfs16le(pcm, length))
                 }
                 lastLevel = now
             }

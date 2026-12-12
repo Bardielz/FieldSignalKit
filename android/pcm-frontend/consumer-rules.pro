@@ -1,0 +1,1 @@
+-keep class dev.koememo.asr.streaming.NativeResampler { native <methods>; }

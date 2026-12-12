@@ -1,0 +1,9 @@
+plugins { id 'com.android.library'; id 'org.jetbrains.kotlin.android' }
+android {
+    namespace 'io.github.bardielz.fieldsignalkit.mediaio'
+    compileSdk 35
+    defaultConfig { minSdk 30 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+dependencies { api project(':media:audio-core'); testImplementation 'junit:junit:4.13.2' }

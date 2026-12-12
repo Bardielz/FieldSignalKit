@@ -6,3 +6,4 @@ dependencies {
     compileOnly 'org.json:json:20240303'
     testImplementation 'org.json:json:20240303'
 }
+dependencies { api project(':media:audio-core') }

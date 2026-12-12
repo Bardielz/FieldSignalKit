@@ -1,0 +1,19 @@
+plugins { id 'com.android.library'; id 'org.jetbrains.kotlin.android' }
+android {
+    namespace 'io.github.bardielz.fieldsignalkit.streamingbundle'
+    compileSdk 35
+    defaultConfig { minSdk 30 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+// Compatibility AAR only. Never add this alongside modular dependencies.
+def sdk = project(':android:streaming-asr')
+def pcm = project(':android:pcm-frontend')
+android.defaultConfig.consumerProguardFiles sdk.file('consumer-rules.pro')
+android.sourceSets.main {
+    java.srcDirs sdk.file('src/main/kotlin'), rootProject.file('speech/processing/src/main/kotlin'),
+        rootProject.file('media/audio-core/src/main/kotlin/io/github/bardielz/fieldsignalkit/media')
+    jniLibs.srcDirs sdk.layout.buildDirectory.dir('generated/portable-jni'), pcm.layout.buildDirectory.dir('generated/asr/frontend')
+    assets.srcDirs sdk.layout.buildDirectory.dir('generated/asr/assets'), pcm.file('src/main/assets')
+}
+tasks.named('preBuild').configure { dependsOn(':android:streaming-asr:preparePortableJni', ':android:pcm-frontend:buildResampler') }

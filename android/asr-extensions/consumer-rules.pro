@@ -1,0 +1,1 @@
+-keep class io.github.bardielz.fieldsignalkit.speech.FunVad { native <methods>; }
