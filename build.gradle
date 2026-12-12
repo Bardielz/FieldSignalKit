@@ -4,3 +4,26 @@ plugins {
     id 'org.jetbrains.kotlin.android' version '2.1.20' apply false
 }
 subprojects { group = 'io.github.bardielz.fieldsignalkit' }
+
+
+// Check resolved project components, including transitive dependencies in the Android variant.
+tasks.register('verifyDeviceIsolation') {
+    doLast {
+        def devices = [':devices:wear-sensors', ':devices:samsung-performance', ':devices:audio-routing']
+        def media = [':android:audio-input', ':android:capture', ':android:media-io', ':android:media-playback',
+                     ':android:streaming-asr', ':android:inference-android', ':android:sherpa-speech', ':android:voice-onnx']
+        (devices + media).each { path ->
+            def graph = project(path).configurations.debugRuntimeClasspath.incoming.resolutionResult
+            def dependencies = graph.allComponents.collect { it.id }
+                .findAll { it instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier }
+                .collect { it.projectPath }.findAll { it != path }
+            def leaks = dependencies.findAll {
+                devices.contains(path) ? it != ':devices:device-contracts' : it.startsWith(':devices:')
+            }
+            if (path == ':android:voice-onnx' && dependencies.contains(':android:capture'))
+                throw new GradleException("VAD must run on caller-supplied PCM without microphone capture")
+            if (leaks) throw new GradleException("Unexpected runtime dependencies for $path -> $leaks")
+            logger.lifecycle("$path -> $dependencies")
+        }
+    }
+}

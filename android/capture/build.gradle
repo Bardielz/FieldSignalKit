@@ -10,3 +10,5 @@ dependencies {
     api project(':recording:application')
     testImplementation 'junit:junit:4.13.2'
 }
+dependencies { api project(':media:audio-core'); api project(':android:audio-input') }
+dependencies { api project(':media:segments'); implementation project(':android:media-io') }

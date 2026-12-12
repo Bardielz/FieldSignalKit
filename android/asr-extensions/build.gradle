@@ -1,0 +1,20 @@
+plugins { id 'com.android.library'; id 'org.jetbrains.kotlin.android' }
+android {
+    namespace 'io.github.bardielz.fieldsignalkit.asrextensions'
+    compileSdk 35
+    defaultConfig { minSdk 30 }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = '17' }
+}
+android.defaultConfig.consumerProguardFiles 'consumer-rules.pro'
+dependencies { api project(':android:streaming-asr') }
+def extraJni = tasks.register('prepareExtensions', Sync) {
+    dependsOn(':android:streaming-asr:buildPhoneAsr')
+    from(project(':android:streaming-asr').layout.buildDirectory.dir('generated/asr/jni')) {
+        exclude '**/libkoe_asr_cpu.so', '**/libkoe_portable_*.so'
+    }
+    into(layout.buildDirectory.dir('generated/extensions'))
+}
+android.sourceSets.main.jniLibs.srcDir(extraJni.map { it.destinationDir })
+android.packaging.jniLibs.keepDebugSymbols += '**/libggml-htp-*.so'
+tasks.named('preBuild').configure { dependsOn(extraJni) }

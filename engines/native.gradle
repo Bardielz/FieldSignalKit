@@ -1,0 +1,16 @@
+// Shared by independent consumers. The PCM-only build downloads no GGUF runtime.
+def script = rootProject.file('engines/build_android.py')
+ext.nativeTask = { String name, boolean frontend ->
+    tasks.register(name, Exec) {
+        inputs.files(script, rootProject.fileTree('engines/native'))
+        def output = layout.buildDirectory.dir('generated/asr')
+        outputs.dir(output)
+        def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(
+                new File(android.sdkDirectory, 'ndk/27.2.12479018').absolutePath)
+        inputs.property('ndkPath', ndk)
+        commandLine ([(System.getProperty('os.name').startsWith('Windows') ? 'python' : 'python3'),
+            script, '--ndk', ndk.get(), '--output', output.get().asFile,
+            '--cache', new File(gradle.gradleUserHomeDir, 'caches/koememo-asr')] +
+            (frontend ? ['--frontend-only'] : []))
+    }
+}
