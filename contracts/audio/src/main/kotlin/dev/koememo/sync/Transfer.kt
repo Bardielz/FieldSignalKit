@@ -12,17 +12,23 @@ const val RECEIPTS_CHANNEL = "$CHANNEL/receipts"
 
 data class Segment(val session: String, val name: String, val size: Long, val hash: String) {
     init {
-        require(session.matches(Regex("[A-Za-z0-9-]{1,100}")))
-        require(name.matches(Regex("[A-Za-z0-9-]{1,120}\\.(aac|ogg)")))
-        require(size in 1..64L*1024*1024 && hash.matches(Regex("[0-9a-f]{64}")))
+        require(session.matches(sessionPattern))
+        require(name.matches(namePattern))
+        require(size in 1..64L*1024*1024 && hash.matches(hashPattern))
     }
     fun send(out: DataOutputStream) {
         out.writeUTF(session); out.writeUTF(name); out.writeLong(size); out.writeUTF(hash)
     }
     companion object {
+        private val sessionPattern = Regex("[A-Za-z0-9-]{1,100}")
+        private val namePattern = Regex("[A-Za-z0-9-]{1,120}\\.(aac|ogg)")
+        private val hashPattern = Regex("[0-9a-f]{64}")
         fun read(input: DataInputStream) = Segment(input.readUTF(), input.readUTF(), input.readLong(), input.readUTF())
     }
 }
+
+val segmentCatalog = DeltaCatalog<Segment>({ it.session + "/" + it.name }, Segment::send, Segment.Companion::read)
+
 fun copyExactly(input: InputStream, output: OutputStream, length: Long, progress: (Int) -> Unit = {}) {
     val buffer = ByteArray(32768)
     var remaining = length

@@ -11,6 +11,10 @@ import java.security.MessageDigest
 /** The timeline extension follows all audio acknowledgements. A lost footer never replaces the last snapshot. */
 object TimelineTransfer {
     fun write(output: DataOutputStream, lines: Sequence<String>, progress: () -> Unit) {
+        writeDigest(output, lines, progress)
+    }
+
+    internal fun writeDigest(output: DataOutputStream, lines: Sequence<String>, progress: () -> Unit): String {
         val digest = MessageDigest.getInstance("SHA-256")
         for (line in lines) {
             require(line.isNotEmpty())
@@ -19,7 +23,9 @@ object TimelineTransfer {
             progress()
         }
         output.writeUTF("")
-        output.write(digest.digest())
+        val bytes = digest.digest()
+        output.write(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     fun receive(input: DataInputStream, dir: File, progress: () -> Unit) {

@@ -15,7 +15,8 @@ object TimelineJournal {
         "marker" to listOf("marker_boottime_ns", "wall_ms", "elapsed_ms"),
         "segment_closed" to listOf("run", "file", "sha256", "playback_start_us", "end_pts_us",
             "recovered", "estimated_pts", "source_bytes"),
-        "run_stopped" to listOf("wall_ms"), "error" to listOf("wall_ms")
+        "run_stopped" to listOf("wall_ms"), "error" to listOf("wall_ms"),
+        "unclean_restart" to emptyList()
     )
 
     fun project(event: JSONObject): JSONObject? {
@@ -162,7 +163,7 @@ internal class TimelineIndex {
                 runs[e.getString("run")] = run
                 active = run
             }
-            "run_stopped", "error" -> {
+            "run_stopped", "error", "unclean_restart" -> {
                 active?.endEvent = e.getString("event")
                 if (e.has("wall_ms")) active?.endWallMs = e.getLong("wall_ms")
                 active = null
