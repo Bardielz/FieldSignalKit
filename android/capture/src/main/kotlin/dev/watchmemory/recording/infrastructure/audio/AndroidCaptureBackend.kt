@@ -11,9 +11,7 @@ import io.github.bardielz.fieldsignalkit.media.Pcm
 import io.github.bardielz.fieldsignalkit.media.android.openAudioEncoder
 import io.github.bardielz.fieldsignalkit.media.android.consumeAudioPacket
 
-interface VoiceScorer : AutoCloseable {
-    fun score(pcm: ByteArray, size: Int): Float
-}
+typealias VoiceScorer = io.github.bardielz.fieldsignalkit.media.VoiceScorer
 
 class AndroidCaptureBackend(
     private val openVoice: ((Int) -> VoiceScorer)? = null,

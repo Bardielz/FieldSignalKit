@@ -1,4 +1,4 @@
-package dev.watchmemory.recording.domain
+package io.github.bardielz.fieldsignalkit.devices
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

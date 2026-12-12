@@ -1,4 +1,4 @@
-package dev.watchmemory.recording.domain
+package io.github.bardielz.fieldsignalkit.devices
 
 /** Evaluate the requested delivery latency using guaranteed FIFO space, even on a shared hub. */
 object SensorBatchPolicy {

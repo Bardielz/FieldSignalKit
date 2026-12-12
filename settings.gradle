@@ -1,5 +1,15 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+dependencyResolutionManagement.repositories.exclusiveContent {
+    forRepository {
+        dependencyResolutionManagement.repositories.ivy {
+            url = uri('https://github.com/k2-fsa/sherpa-onnx/releases/download')
+            patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+            metadataSources { artifact() }
+        }
+    }
+    filter { includeModule 'com.k2fsa', 'sherpa-onnx' }
+}
 rootProject.name = 'FieldSignalKit'
 include ':recording:domain', ':recording:application', ':contracts:audio', ':android:capture', ':android:telemetry'
 include ':android:peer-transport', ':android:wear-peer'
@@ -7,3 +17,10 @@ include ':media:audio-core', ':speech:processing', ':android:audio-input', ':and
 include ':android:pcm-frontend', ':android:streaming-asr', ':android:asr-extensions', ':android:streaming-bundle'
 include ':speech:clustering', ':media:segments'
 include ':inference:runtime', ':media:signal'
+include ':android:inference-android'
+include ':devices:device-contracts', ':devices:wear-sensors'
+include ':devices:samsung-performance'
+include ':android:voice-onnx'
+include ':android:sherpa-speech'
+include ':android:media-playback'
+include ':devices:audio-routing'

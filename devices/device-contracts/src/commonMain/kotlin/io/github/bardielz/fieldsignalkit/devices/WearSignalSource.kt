@@ -1,4 +1,4 @@
-package dev.watchmemory.recording.application
+package io.github.bardielz.fieldsignalkit.devices
 
 data class WearSample(val type: String, val raw: Float, val elapsedNs: Long)
 

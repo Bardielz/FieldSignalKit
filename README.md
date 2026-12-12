@@ -24,6 +24,25 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 
 A consumer supplies capability names, channel paths, upgrade version, transfer policy and its payload protocol. Use `WearPeers` and `WearPeerListener` on a worker thread. Negotiate an upgrade only with peers advertising the matching application protocol version. After flushing existing protocol data, call `WifiPeer.host` and `WifiPeer.join` on opposite ends of the authenticated control stream. A null result on both ends leaves that stream usable; a control I/O failure terminates the attempt. Close both streams on cancellation. The default wire format uses the active Wi-Fi address. Consumers negotiating a new channel version may pass `routeHints = true` on both ends. The joining peer then shares its Wi-Fi IPv4 prefix and gateway over the control stream. The host selects an on-link Wi-Fi address, or tries to bind the reported on-link gateway locally when tethering. The joining peer pins the host’s Android Keystore certificate via the control stream. The listener checks a one-time bearer secret before accepting an HTTPS CONNECT tunnel. No public proxy or discovery broadcasts are used.
 
+## Optional platform adapters
+
+Consumers select modules explicitly. No recording, playback or inference module pulls in the device modules. Run `./gradlew verifyDeviceIsolation` to check the resolved Android graphs.
+
+| Module | Responsibility |
+| --- | --- |
+| `:devices:device-contracts` | Portable wear signal and performance probe contracts, sensor batching policy |
+| `:devices:wear-sensors` | Motion, heart rate and wear-state delivery with acquisition timestamps. Raw vendor values do not imply wear transitions. |
+| `:devices:samsung-performance` | An explicit Samsung SDK probe. The standard build contains no proprietary SDK. Supply an absolute `-PsamsungPerformanceJar` path for local, authorized builds. |
+| `:devices:audio-routing` | Resolve Android input and communication endpoints, select and release a Bluetooth route. No recorder or codec dependency. |
+| `:media:signal`, `:android:audio-input` | Order format candidates independently, then negotiate the actual microphone and encoder capabilities. Callers may also supply PCM directly. |
+| `:android:media-playback` | File playback with the system player or Media3 for Ogg/Opus |
+| `:android:inference-android` | Android ABI and SoC discovery, model verification, memory checks, GGUF placement and text workers |
+| `:android:asr-extensions` | Optional accelerator and text binaries, OpenCL and DSP manifest declarations. Bundled executables require extracted native libraries. |
+| `:android:sherpa-speech` | Zipformer streaming, SenseVoice and speaker segmentation/embeddings |
+| `:android:voice-onnx` | Silero VAD adapter. The consumer supplies the model asset. |
+
+The portable build includes `:devices:device-contracts` independently of Android. Code using WearSample, WearSignalSource, WearSubscription, PerformanceProbe, ProbeResult or SensorBatchPolicy now imports them from `io.github.bardielz.fieldsignalkit.devices`. Applications retain permissions, model installation, identity policy and storage. Hardware candidates remain provisional until the worker confirms initialization.
+
 ## Build
 
 Use JDK 17 and Android SDK Platform 35. Native builds also use Python 3, Git and NDK 27.2.12479018. The [build script](engines/build_android.py) verifies upstream artifacts by SHA-256. Supply weights and choose the device backend in the host. The pure JVM tests require no native runtime.

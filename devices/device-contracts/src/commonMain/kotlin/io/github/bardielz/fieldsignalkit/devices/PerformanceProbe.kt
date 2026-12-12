@@ -1,4 +1,4 @@
-package dev.watchmemory.recording.application
+package io.github.bardielz.fieldsignalkit.devices
 
 sealed interface ProbeResult {
     data class Ready(val version: String?) : ProbeResult
