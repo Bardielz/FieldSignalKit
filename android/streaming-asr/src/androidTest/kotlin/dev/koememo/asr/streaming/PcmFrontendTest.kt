@@ -2,10 +2,25 @@ package dev.koememo.asr.streaming
 
 import kotlin.math.PI
 import kotlin.math.sin
+import io.github.bardielz.fieldsignalkit.media.MonoPcmConverter
 import org.junit.Assert.*
 import org.junit.Test
 
 class PcmFrontendTest {
+    @Test fun pcmConversionWorksWithNoRecognizerAndArbitraryOutputRate() {
+        val blocks = listOf(1, 20, 137, 352, 701, 1500, 1777, 1902)
+        for (input in listOf(8000, 16000, 22050, 24000, 44100, 48000, 96000, 192000)) {
+            for (output in listOf(8000, 16000, 24000, 44100, 48000, 96000, 192000)) {
+                var frames = 0L
+                MonoPcmConverter(input, 2, output) { frames += it.size }.use { converter ->
+                    blocks.forEach { converter.accept(FloatArray(it * 2)) }
+                    converter.finish()
+                }
+                assertEquals("$input to $output", blocks.sum().toLong() * output / input, frames)
+            }
+        }
+    }
+
     private class Sink : PcmTranscriptStream {
         val audio = ArrayList<Float>()
         override fun accept(pcm: FloatArray) { for (v in pcm) audio += v }

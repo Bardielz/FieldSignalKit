@@ -1,1 +1,1 @@
--keep class dev.koememo.asr.streaming.NativeResampler { native <methods>; }
+-keep class io.github.bardielz.fieldsignalkit.media.NativeResampler { native <methods>; }

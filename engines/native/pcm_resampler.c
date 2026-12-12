@@ -9,10 +9,10 @@
 #include "miniaudio.h"
 #include <jni.h>
 
-JNIEXPORT jlong JNICALL Java_dev_koememo_asr_streaming_NativeResampler_create(JNIEnv *env, jobject self, jint rate) {
+JNIEXPORT jlong JNICALL Java_io_github_bardielz_fieldsignalkit_media_NativeResampler_create(JNIEnv *env, jobject self, jint rate, jint target) {
     ma_resampler *state = calloc(1, sizeof(*state));
     if (!state) return 0;
-    ma_resampler_config config = ma_resampler_config_init(ma_format_f32, 1, rate, 16000, ma_resample_algorithm_linear);
+    ma_resampler_config config = ma_resampler_config_init(ma_format_f32, 1, rate, target, ma_resample_algorithm_linear);
     config.linear.lpfOrder = 8;
     if (ma_resampler_init(&config, NULL, state) != MA_SUCCESS) {
         free(state);
@@ -21,11 +21,11 @@ JNIEXPORT jlong JNICALL Java_dev_koememo_asr_streaming_NativeResampler_create(JN
     return (jlong)(intptr_t)state;
 }
 
-JNIEXPORT jint JNICALL Java_dev_koememo_asr_streaming_NativeResampler_latency(JNIEnv *env, jobject self, jlong handle) {
+JNIEXPORT jint JNICALL Java_io_github_bardielz_fieldsignalkit_media_NativeResampler_latency(JNIEnv *env, jobject self, jlong handle) {
     return (jint)ma_resampler_get_output_latency((ma_resampler *)(intptr_t)handle);
 }
 
-JNIEXPORT jint JNICALL Java_dev_koememo_asr_streaming_NativeResampler_process(JNIEnv *env, jobject self,
+JNIEXPORT jint JNICALL Java_io_github_bardielz_fieldsignalkit_media_NativeResampler_process(JNIEnv *env, jobject self,
         jlong handle, jfloatArray input, jfloatArray output) {
     ma_uint64 inCount = (*env)->GetArrayLength(env, input);
     ma_uint64 outCount = (*env)->GetArrayLength(env, output);
@@ -42,7 +42,7 @@ JNIEXPORT jint JNICALL Java_dev_koememo_asr_streaming_NativeResampler_process(JN
     return result == MA_SUCCESS && inCount == (ma_uint64)(*env)->GetArrayLength(env, input) ? (jint)outCount : -1;
 }
 
-JNIEXPORT void JNICALL Java_dev_koememo_asr_streaming_NativeResampler_release(JNIEnv *env, jobject self, jlong handle) {
+JNIEXPORT void JNICALL Java_io_github_bardielz_fieldsignalkit_media_NativeResampler_release(JNIEnv *env, jobject self, jlong handle) {
     ma_resampler *state = (ma_resampler *)(intptr_t)handle;
     ma_resampler_uninit(state, NULL);
     free(state);

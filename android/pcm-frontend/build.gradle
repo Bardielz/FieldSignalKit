@@ -10,5 +10,5 @@ apply from: rootProject.file('engines/native.gradle')
 def frontend = nativeTask('buildResampler', true)
 android.defaultConfig.consumerProguardFiles 'consumer-rules.pro'
 android.sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir('generated/asr/frontend'))
-dependencies { api project(':speech:processing') }
+dependencies { api project(':media:audio-core') }
 tasks.named('preBuild').configure { dependsOn(frontend) }

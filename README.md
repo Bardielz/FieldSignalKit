@@ -14,7 +14,7 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 | `:android:audio-input` | Microphone input and device selection without encoders, recording state or speech models |
 | `:android:capture` | Compatible recording backend with segmented AAC and Opus writers |
 | `:android:media-io` | Track enumeration, selection, mono decode with presentation timestamps, AAC/Opus encoder setup and packet access |
-| `:android:pcm-frontend` | PCM resampling for four ABIs, without a GGUF engine |
+| `:android:pcm-frontend` | PCM resampling for four ABIs, independent of recording and speech recognition |
 | `:android:streaming-asr` | ARM64 GGUF CPU worker with the PCM frontend |
 | `:android:asr-extensions` | Optional accelerated worker, text worker and Fun VAD JNI bindings |
 | `:android:streaming-bundle` | Standalone CPU compatibility AAR. Do not include alongside modular dependencies. |
@@ -35,6 +35,19 @@ Use JDK 17 and Android SDK Platform 35. Native builds also use Python 3, Git and
 ```
 
 ## Use from another build
+
+For interleaved stereo input, include only `io.github.bardielz.fieldsignalkit:pcm-frontend`. Use one converter per stream. The callback borrows the output until it returns.
+
+```kotlin
+import io.github.bardielz.fieldsignalkit.media.MonoPcmConverter
+
+fun convert(blocks: Sequence<FloatArray>, consume: (FloatArray) -> Unit) {
+    MonoPcmConverter(44100, 2, 24000, emit = consume).use { converter ->
+        blocks.forEach(converter::accept)
+        converter.finish()
+    }
+}
+```
 
 Check out a pinned revision, add `includeBuild("path/to/FieldSignalKit")` to the consumer's Gradle settings, then declare only the libraries needed:
 
