@@ -29,3 +29,4 @@ dependencies {
     androidTestImplementation 'androidx.test:runner:1.6.2'
 }
 dependencies { api project(':speech:processing') }
+dependencies { api project(':inference:runtime') }

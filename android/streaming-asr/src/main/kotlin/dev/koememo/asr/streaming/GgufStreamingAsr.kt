@@ -58,6 +58,7 @@ class GgufAsrWorker(context: Context, private val family: GgufAsrFamily, encoder
     private val reader: DataInputStream
     private val writer: DataOutputStream
     private val pcm = WorkerPcmWriter()
+    val placement: io.github.bardielz.fieldsignalkit.runtime.Placement
     @Volatile private var diagnostic = ""
     init {
         val lib = File(context.applicationInfo.nativeLibraryDir)
@@ -67,6 +68,7 @@ class GgufAsrWorker(context: Context, private val family: GgufAsrFamily, encoder
         val builder = ProcessBuilder(binary.path, family.wireName, runtime.device, encoder.path, decoder.path)
         builder.directory(context.cacheDir)
         builder.environment().putAll(runtime.environment)
+        builder.environment()["KOE_PLACEMENT_V1"] = "1"
         process = builder.start()
         reader = DataInputStream(process.inputStream.buffered())
         writer = DataOutputStream(process.outputStream.buffered())
@@ -75,7 +77,7 @@ class GgufAsrWorker(context: Context, private val family: GgufAsrFamily, encoder
                 lines.forEach { line -> if (line.startsWith("KoeMemo ASR:")) diagnostic = line.take(180) }
             } }
         }
-        try { check(receive() == "ready") { "模型初始化失败" } }
+        try { placement = io.github.bardielz.fieldsignalkit.runtime.decoderPlacement(receive(), runtime.device) }
         catch (e: Exception) { close(); throw e }
     }
     private fun receive(onPartial: ((String) -> Unit)? = null): String {

@@ -11,7 +11,7 @@ def sdk = project(':android:streaming-asr')
 def pcm = project(':android:pcm-frontend')
 android.defaultConfig.consumerProguardFiles sdk.file('consumer-rules.pro')
 android.sourceSets.main {
-    java.srcDirs sdk.file('src/main/kotlin'), rootProject.file('speech/processing/src/main/kotlin'),
+    java.srcDirs rootProject.file('inference/runtime/src/commonMain/kotlin'), rootProject.file('media/signal/src/commonMain/kotlin'), sdk.file('src/main/kotlin'), rootProject.file('speech/processing/src/main/kotlin'),
         rootProject.file('media/audio-core/src/main/kotlin/io/github/bardielz/fieldsignalkit/media')
     jniLibs.srcDirs sdk.layout.buildDirectory.dir('generated/portable-jni'), pcm.layout.buildDirectory.dir('generated/asr/frontend')
     assets.srcDirs sdk.layout.buildDirectory.dir('generated/asr/assets'), pcm.file('src/main/assets')

@@ -6,8 +6,10 @@ import kotlin.math.sqrt
 /** Positions are cumulative frames, independent of the number of interleaved channels. */
 fun scaleFrames(frames: Long, sourceRate: Int, targetRate: Int): Long {
     require(frames >= 0 && sourceRate > 0 && targetRate > 0)
-    return Math.addExact(Math.multiplyExact(frames / sourceRate, targetRate.toLong()),
-        (frames % sourceRate) * targetRate / sourceRate)
+    val fraction = (frames % sourceRate) * targetRate / sourceRate
+    val whole = frames / sourceRate
+    if (whole > (Long.MAX_VALUE - fraction) / targetRate) throw ArithmeticException("Frame clock overflow")
+    return whole * targetRate + fraction
 }
 
 data class MediaInterval(val startUs: Long, val endUs: Long) {

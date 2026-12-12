@@ -1,0 +1,15 @@
+// Android and desktop JVM consumers use the JVM variant. Native builds opt in on their host.
+kotlin {
+    jvm()
+    if (providers.gradleProperty("nativeTargets").orNull == "true") {
+        mingwX64()
+        macosX64()
+        macosArm64()
+        iosArm64()
+        iosSimulatorArm64()
+        iosX64()
+    }
+    sourceSets {
+        jvmTest.dependencies { implementation 'junit:junit:4.13.2' }
+    }
+}

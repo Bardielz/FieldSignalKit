@@ -125,7 +125,10 @@ int main(int argc, char **argv) {
         require_ok(!devices[0] || (assigned_layer && offloaded_layers > 0), "no decoder layers on requested processor");
         __android_log_print(ANDROID_LOG_INFO, "KoeMemoASR", "family=%s decoder=%s encoder=CPU offloaded_layers=%d total_layers=%d",
                             argv[1], argv[2], offloaded_layers.load(), available_layers.load());
-        reply(wire, "ready");
+        if (std::getenv("KOE_PLACEMENT_V1")) {
+            reply(wire, std::string("ready|") + argv[2] + "|" + std::to_string(offloaded_layers.load()) +
+                        "|" + std::to_string(available_layers.load()));
+        } else reply(wire, "ready");
         uint32_t header[2];
         while (fread(header, sizeof(header), 1, stdin) == 1) {
             uint32_t input_rate = ntohl(header[0]), flags_and_count = ntohl(header[1]);

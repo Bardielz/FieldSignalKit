@@ -1,0 +1,11 @@
+pluginManagement {
+    repositories { mavenCentral(); gradlePluginPortal() }
+    resolutionStrategy.eachPlugin { if (requested.id.id == 'org.jetbrains.kotlin.multiplatform') useModule('org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20') }
+}
+dependencyResolutionManagement { repositories { mavenCentral() } }
+rootProject.name = 'FieldSignalKitPortable'
+include ':media:signal', ':inference:runtime'
+project(':media').projectDir = file('../media')
+project(':inference').projectDir = file('../inference')
+project(':media:signal').projectDir = file('../media/signal')
+project(':inference:runtime').projectDir = file('../inference/runtime')

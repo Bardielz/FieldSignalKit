@@ -29,7 +29,7 @@ A consumer supplies capability names, channel paths, upgrade version, transfer p
 Use JDK 17 and Android SDK Platform 35. Native builds also use Python 3, Git and NDK 27.2.12479018. The [build script](engines/build_android.py) verifies upstream artifacts by SHA-256. Supply weights and choose the device backend in the host. The pure JVM tests require no native runtime.
 
 ```sh
-./gradlew :media:audio-core:test :media:segments:test :speech:clustering:test :speech:processing:test :android:media-io:testDebugUnitTest
+./gradlew :inference:runtime:jvmTest :media:audio-core:test :media:segments:test :speech:clustering:test :speech:processing:test :android:media-io:testDebugUnitTest
 ./gradlew :android:streaming-asr:testDebugUnitTest :android:streaming-bundle:assembleRelease
 ./gradlew :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:testDebugUnitTest :android:capture:assembleDebug :android:telemetry:assembleDebug
 ```
@@ -59,3 +59,17 @@ dependencies {
 ```
 
 Gradle substitutes the local modules by group and name. Android consumers supply microphone permissions, lifecycle, and foreground service policy. JVM consumers of the audio protocol supply an `org.json` implementation at runtime (e.g. `org.json:json:20240303`); Android provides it in the framework. Existing Kotlin namespaces and v1 wire identifiers are preserved for deployed clients.
+
+## Portable consumers
+
+The standalone build under `portable/` has no Android SDK or NDK dependency. The `:media:signal` module exposes PCM operations, gain conditioning and media time. The `:inference:runtime` module provides typed engine ports, capacity and fallback policies, evidence offsets, coverage and placement receipts. Backend identifiers are diagnostic details. The host serializes capacity mutations and supplies execution, storage and clocks. The SHA-256 file adapter is JVM-only.
+
+```sh
+./gradlew -p portable jvmTest
+# On macOS
+./gradlew -p portable -PnativeTargets=true compileKotlinMacosArm64 compileKotlinIosArm64 compileKotlinIosSimulatorArm64
+# On Windows
+gradlew.bat -p portable -PnativeTargets=true compileKotlinMingwX64
+```
+
+Native targets produce Kotlin libraries. A native audio driver, model binding, Swift framework or Windows application is a separate integration.
