@@ -42,15 +42,33 @@ fun copyExactly(input: InputStream, output: OutputStream, length: Long, progress
 }
 fun File.sha256(): String = inputStream().use { it.sha256() }
 
-fun InputStream.sha256(): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val buf = ByteArray(32768)
-    while (true) {
-        val n = read(buf)
-        if (n < 0) break
-        digest.update(buf, 0, n)
+fun InputStream.sha256(): String = Sha256Reader().read(this)
+
+/** One instance per serial audit. Each file is read in full, including after an earlier read failed. */
+class Sha256Reader {
+    private val digest = MessageDigest.getInstance("SHA-256")
+    private val buffer = ByteArray(32768)
+
+    fun read(input: InputStream): String {
+        digest.reset()
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+        return digest.digest().hexDigest()
     }
-    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+internal fun ByteArray.hexDigest(): String {
+    val hex = "0123456789abcdef"
+    val result = CharArray(size * 2)
+    for (i in indices) {
+        val value = this[i].toInt() and 255
+        result[2 * i] = hex[value ushr 4]
+        result[2 * i + 1] = hex[value and 15]
+    }
+    return result.concatToString()
 }
 
 class TransferProgress(private val now: () -> Long) {

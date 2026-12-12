@@ -7,6 +7,19 @@ import java.nio.file.Files
 
 class DeltaCatalogTest {
     private val catalog = segmentCatalog
+    @Test fun batchVerificationDiscardsPartialStateAfterAnInputFailure() {
+        val reader = Sha256Reader()
+        val broken = object : InputStream() {
+            var n = 0
+            override fun read(): Int = if (++n > 30) throw IOException("cut") else 1
+        }
+        assertThrows(IOException::class.java) { reader.read(broken) }
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            reader.read("abc".byteInputStream()))
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            reader.read("".byteInputStream()))
+    }
+
     private fun segment(n: Int) = Segment("20261212-183025-4c2e1312",
         "run-0123abcd-" + n.toString().padStart(4, '0') + ".aac", 32768, n.toString(16).padStart(64, '0'))
 

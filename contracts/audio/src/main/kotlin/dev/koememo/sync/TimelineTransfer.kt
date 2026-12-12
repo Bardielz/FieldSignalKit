@@ -25,7 +25,7 @@ object TimelineTransfer {
         output.writeUTF("")
         val bytes = digest.digest()
         output.write(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.hexDigest()
     }
 
     fun receive(input: DataInputStream, dir: File, progress: () -> Unit) {
