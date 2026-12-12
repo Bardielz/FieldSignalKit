@@ -43,7 +43,9 @@ fun <T> withInputRoute(context: Context, choice: Microphone, stopping: () -> Boo
     val endpoint = if (choice.communication && Build.VERSION.SDK_INT >= 31)
         manager.availableCommunicationDevices.firstOrNull { it.id == choice.id && Microphone.bluetooth(it.type) }
     else inputs().firstOrNull { it.id == choice.id }
-    if (endpoint == null) throw InputRouteException(RouteFailure.MISSING)
+    if (endpoint == null || Microphone.bluetooth(endpoint.type) != (choice.headset != null) ||
+        choice.headset != null && endpoint.productName.toString() != choice.headset)
+        throw InputRouteException(RouteFailure.MISSING)
     if (!Microphone.bluetooth(endpoint.type)) {
         check(endpoint.isSource && endpoint.type == AudioDeviceInfo.TYPE_BUILTIN_MIC)
         return record(MicrophoneRoute(endpoint))
