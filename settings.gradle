@@ -5,3 +5,4 @@ include ':recording:domain', ':recording:application', ':contracts:audio', ':and
 include ':android:peer-transport', ':android:wear-peer'
 include ':media:audio-core', ':speech:processing', ':android:audio-input', ':android:media-io'
 include ':android:pcm-frontend', ':android:streaming-asr', ':android:asr-extensions', ':android:streaming-bundle'
+include ':speech:clustering', ':media:segments'

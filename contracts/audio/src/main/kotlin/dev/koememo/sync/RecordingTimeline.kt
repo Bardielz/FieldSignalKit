@@ -13,7 +13,8 @@ object TimelineJournal {
         "audio_configuration" to listOf("audio_boottime_ns", "audio_frame_position", "capture_end_samples"),
         "quiet_gate" to listOf("action", "captured_samples", "held_samples", "replay_samples"),
         "marker" to listOf("marker_boottime_ns", "wall_ms", "elapsed_ms"),
-        "segment_closed" to listOf("run", "file", "sha256", "playback_start_us", "end_pts_us"),
+        "segment_closed" to listOf("run", "file", "sha256", "playback_start_us", "end_pts_us",
+            "recovered", "estimated_pts", "source_bytes"),
         "run_stopped" to listOf("wall_ms"), "error" to listOf("wall_ms")
     )
 

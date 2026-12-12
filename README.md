@@ -8,10 +8,12 @@ Shared Kotlin libraries for microphone capture, recording state, time-aligned se
 | `:recording:application` | Start, pause and resume use cases, capture ports, silence gating and diagnostics |
 | `:contracts:audio` | Segment integrity, recording timeline, sensor windows and the [versioned transfer protocol](contracts/README.md) |
 | `:media:audio-core` | JVM frame clocks, intervals, PCM conversion and metering, bounded buffering, enhancement, ADTS and Ogg Opus prefix validation |
+| `:media:segments` | JVM AAC and Opus writers for encoded packets. The host supplies the directory, prefix and commit callback. |
+| `:speech:clustering` | Spectral clustering of bounded speaker embedding windows, independent of transcription or identity persistence |
 | `:speech:processing` | JVM transcript revisions, endpoint handling and recognizer interfaces. Non-16 kHz input needs the native resampler. |
 | `:android:audio-input` | Microphone input and device selection without encoders, recording state or speech models |
 | `:android:capture` | Compatible recording backend with segmented AAC and Opus writers |
-| `:android:media-io` | Track enumeration, selection and mono decode with presentation timestamps |
+| `:android:media-io` | Track enumeration, selection, mono decode with presentation timestamps, AAC/Opus encoder setup and packet access |
 | `:android:pcm-frontend` | PCM resampling for four ABIs, without a GGUF engine |
 | `:android:streaming-asr` | ARM64 GGUF CPU worker with the PCM frontend |
 | `:android:asr-extensions` | Optional accelerated worker, text worker and Fun VAD JNI bindings |
@@ -27,7 +29,7 @@ A consumer supplies capability names, channel paths, upgrade version, transfer p
 Use JDK 17 and Android SDK Platform 35. Native builds also use Python 3, Git and NDK 27.2.12479018. The [build script](engines/build_android.py) verifies upstream artifacts by SHA-256. Supply weights and choose the device backend in the host. The pure JVM tests require no native runtime.
 
 ```sh
-./gradlew :media:audio-core:test :speech:processing:test :android:media-io:testDebugUnitTest
+./gradlew :media:audio-core:test :media:segments:test :speech:clustering:test :speech:processing:test :android:media-io:testDebugUnitTest
 ./gradlew :android:streaming-asr:testDebugUnitTest :android:streaming-bundle:assembleRelease
 ./gradlew :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:testDebugUnitTest :android:capture:assembleDebug :android:telemetry:assembleDebug
 ```

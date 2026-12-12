@@ -17,7 +17,19 @@ jobs:
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
       - run: echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - run: ./gradlew :media:audio-core:test :speech:processing:test :android:media-io:testDebugUnitTest :android:streaming-asr:testDebugUnitTest :android:streaming-asr:assembleDebugAndroidTest :android:asr-extensions:assembleDebug :android:streaming-bundle:assembleRelease :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:testDebugUnitTest :android:capture:assembleDebug :android:telemetry:assembleDebug :android:peer-transport:assembleDebugAndroidTest lintDebug
+      - run: ./gradlew :media:audio-core:test :media:segments:test :speech:clustering:test :speech:processing:test :android:media-io:testDebugUnitTest :android:streaming-asr:testDebugUnitTest :android:streaming-asr:assembleDebugAndroidTest :android:asr-extensions:assembleDebug :android:streaming-bundle:assembleRelease :recording:domain:test :recording:application:test :contracts:audio:test :android:capture:testDebugUnitTest :android:capture:assembleDebug :android:telemetry:assembleDebug :android:peer-transport:assembleDebugAndroidTest lintDebug
+      - name: Verify portable runtime and native boundaries
+        run: |
+          set -eu
+          bundle=android/streaming-bundle/build/outputs/aar/streaming-bundle-release.aar
+          unzip -Z1 "$bundle" > "$RUNNER_TEMP/aar-entries"
+          grep -Fx 'jni/arm64-v8a/libkoe_asr_cpu.so' "$RUNNER_TEMP/aar-entries"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            grep -Fx "jni/$abi/libkoe_pcm.so" "$RUNNER_TEMP/aar-entries"
+          done
+          if grep -E 'libggml-htp|libkoe_(asr|transcript|fun_vad)\.so' "$RUNNER_TEMP/aar-entries"; then exit 1; fi
+          unzip -p "$bundle" classes.jar > "$RUNNER_TEMP/sdk.jar"
+          jar tf "$RUNNER_TEMP/sdk.jar" | grep -Fx 'dev/koememo/asr/streaming/GgufStreamingAsr.class'
       - name: Upload transport instrumentation APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

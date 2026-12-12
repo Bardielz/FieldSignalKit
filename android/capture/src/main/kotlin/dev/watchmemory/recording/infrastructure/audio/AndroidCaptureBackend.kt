@@ -8,6 +8,8 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.*
 import io.github.bardielz.fieldsignalkit.media.Pcm
+import io.github.bardielz.fieldsignalkit.media.android.openAudioEncoder
+import io.github.bardielz.fieldsignalkit.media.android.consumeAudioPacket
 
 interface VoiceScorer : AutoCloseable {
     fun score(pcm: ByteArray, size: Int): Float
@@ -52,16 +54,7 @@ class AndroidCaptureBackend(
             var micSilenced: Boolean? = null
             var inputPcm = pcm
             var direct = request.configuration.directPcm && gate == null
-            val format = MediaFormat.createAudioFormat(AudioFormats.mime(encoding), sampleRate, channels).apply {
-                if (encoding == RecordingEncoding.AAC) setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, pcm.size)
-            }
-            val encoderName = findEncoder(format)
-                ?: error("设备不支持 ${encoding.name} / $sampleRate Hz / $bitrate bps")
-            codec = MediaCodec.createByCodecName(encoderName)
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec.start()
+            codec = openAudioEncoder(AudioFormats.mime(encoding), sampleRate, channels, bitrate, pcm.size, findEncoder)
             codecStarted = true
             val ns = suppression.configure(mic.audioSessionId, source, request.configuration.noiseSuppression)
             observer.configured(ns)
@@ -208,20 +201,14 @@ class AndroidCaptureBackend(
                         continue
                     }
                     if (slot < 0) break
-                    try {
-                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                            val output = checkNotNull(codec.getOutputBuffer(slot))
-                            output.position(info.offset)
-                            output.limit(info.offset + info.size)
-                            check(info.size <= encoded.size) { "Encoded packet too large" }
-                            diagnostics.measure(RecordingStage.OUTPUT_COPY) { output.get(encoded, 0, info.size) }
-                            writer.write(encoded, info.presentationTimeUs, info.size)
-                            hasEncodedAudio = true
-                            dirty = true
-                            produced++
-                        }
-                        outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-                    } finally { codec.releaseOutputBuffer(slot, false) }
+                    outputEnded = codec.consumeAudioPacket(slot, info) { output, size, ptsUs ->
+                        check(size <= encoded.size) { "Encoded packet too large" }
+                        diagnostics.measure(RecordingStage.OUTPUT_COPY) { output.get(encoded, 0, size) }
+                        writer.write(encoded, ptsUs, size)
+                        hasEncodedAudio = true
+                        dirty = true
+                        produced++
+                    }
                     if (outputEnded) break
                 }
                 if (produced > 0) observer.frames(produced)

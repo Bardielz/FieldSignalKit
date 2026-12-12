@@ -74,7 +74,11 @@ object MediaTracks {
                         input.clear()
                         val size = extractor.readSampleData(input, 0)
                         inputEnded = size < 0
-                        val pts = if (oggOpus && mime == "audio/opus") opusUs else extractor.sampleTime.coerceAtLeast(0)
+                        val pts = when {
+                            inputEnded -> 0L
+                            oggOpus && mime == "audio/opus" -> opusUs
+                            else -> extractor.sampleTime
+                        }
                         if (!inputEnded) {
                             if (oggOpus && mime == "audio/opus") {
                                 val n = minOf(2, size)
