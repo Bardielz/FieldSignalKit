@@ -41,8 +41,8 @@ internal fun InputStream.bounded(size: Long): InputStream = object : InputStream
     }
 }
 
-/** An in-memory accelerator, never the source of truth. A writer need not wait for a scan. */
-class SegmentJournal {
+/** A disposable index, never the source of truth. A writer need not wait for a scan. */
+class SegmentJournal(private val cache: File? = null, private val clock: () -> Long = System::currentTimeMillis) {
     data class Snapshot(val limit: Long, val segments: List<Segment>) {
         // A marker, sensor update, stop, recovery or rescan creates a new snapshot
         // even if the list of audio objects did not change.
@@ -59,7 +59,7 @@ class SegmentJournal {
             }
         }
     }
-    private class Cached(val data: Snapshot, val fileKey: Any?, val modified: FileTime, val scannedNs: Long) {
+    private class Cached(val data: Snapshot, val fileKey: Any?, val modified: FileTime, val scannedMs: Long) {
         val expected = AtomicLong(data.limit)
     }
     private val known = ConcurrentHashMap<File, Cached>()
@@ -74,20 +74,33 @@ class SegmentJournal {
 
     @Synchronized fun snapshot(file: File): Snapshot {
         val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+        val now = clock()
+        val session = requireNotNull(file.parentFile).name
+        // Stagger integrity sweeps across days, even when many archives were imported together.
+        val lifetime = (96L + Math.floorMod(session.hashCode(), 73)) * 3_600_000L
+        known[file]?.let {
+            if (it.fileKey == attrs.fileKey() && it.expected.get() == attrs.size() &&
+                it.data.limit == attrs.size() && it.modified == attrs.lastModifiedTime() &&
+                now - it.scannedMs in 0 until lifetime) return it.data
+        }
+        if (cache != null && known[file] == null) {
+            restore(file, attrs, now, lifetime)?.let {
+                known[file] = it
+                return it.data
+            }
+        }
         val limit = completeBytes(file, attrs.size())
-        val now = System.nanoTime()
         // Only extend an index across writes we observed. Recovery, rewrites, unknown
         // growth, truncated files and the periodic reconciliation all rescan from zero.
         val prior = known[file]?.takeIf {
             it.fileKey == attrs.fileKey() && it.expected.get() == limit && limit == attrs.size() &&
                 (limit > it.data.limit || it.modified == attrs.lastModifiedTime()) &&
-                now - it.scannedNs < 600_000_000_000L
+                now - it.scannedMs in 0 until lifetime
         }
         if (prior != null && limit == prior.data.limit) return prior.data
         val offset = prior?.data?.limit ?: 0L
         val rows = linkedMapOf<String, Segment>()
         prior?.data?.segments?.forEach { rows[it.name] = it }
-        val session = requireNotNull(file.parentFile).name
         file.inputStream().use { source ->
             source.channel.position(offset)
             source.bounded(limit - offset).bufferedReader().forEachLine { line ->
@@ -100,7 +113,58 @@ class SegmentJournal {
             }
         }
         val data = Snapshot(limit, rows.values.toList())
-        known[file] = Cached(data, attrs.fileKey(), attrs.lastModifiedTime(), prior?.scannedNs ?: now)
+        known[file] = Cached(data, attrs.fileKey(), attrs.lastModifiedTime(), prior?.scannedMs ?: now)
+        if (cache != null && limit == attrs.size()) persist(file, attrs, known.getValue(file))
         return data
+    }
+
+    // Private, disposable metadata only. Never use a disk checkpoint to infer an
+    // unseen append: any difference after restart requires a scan of that session.
+    private fun checkpoint(file: File) = File(cache, file.absolutePath.byteInputStream().sha256())
+    private fun stamp(file: File, attrs: BasicFileAttributes) =
+        "v1/$file/${attrs.fileKey()}/${attrs.size()}/${attrs.lastModifiedTime()}"
+
+    private fun restore(file: File, attrs: BasicFileAttributes, now: Long, lifetime: Long): Cached? {
+        val path = checkpoint(file)
+        if (path.length() !in 33L..4_194_304L) return null
+        return try {
+            val bytes = path.readBytes()
+            val n = bytes.size - 32
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            digest.update(bytes, 0, n)
+            if (!digest.digest().contentEquals(bytes.copyOfRange(n, bytes.size))) return null
+            DataInputStream(ByteArrayInputStream(bytes, 0, n)).use { input ->
+                if (input.readUTF() != stamp(file, attrs)) return null
+                val scanned = input.readLong()
+                if (now - scanned !in 0 until lifetime) return null
+                val rows = List(input.readInt().also { require(it in 0..50000) }) {
+                    Segment.read(input).also { require(it.session == file.parentFile!!.name) }
+                }
+                require(input.read() == -1)
+                Cached(Snapshot(attrs.size(), rows), attrs.fileKey(), attrs.lastModifiedTime(), scanned)
+            }
+        } catch (_: IOException) { null } catch (_: IllegalArgumentException) { null }
+    }
+
+    private fun persist(file: File, attrs: BasicFileAttributes, entry: Cached) {
+        if (entry.data.segments.size > 50000) return
+        val path = checkpoint(file)
+        try {
+            path.parentFile!!.mkdirs()
+            val tmp = File.createTempFile("idx", ".tmp", path.parentFile)
+            try {
+                val hash = java.security.MessageDigest.getInstance("SHA-256")
+                tmp.outputStream().buffered().use { output ->
+                    val data = DataOutputStream(java.security.DigestOutputStream(output, hash))
+                    data.writeUTF(stamp(file, attrs))
+                    data.writeLong(entry.scannedMs)
+                    data.writeInt(entry.data.segments.size)
+                    entry.data.segments.forEach { it.send(data) }
+                    output.write(hash.digest())
+                }
+                if (tmp.length() <= 4_194_304L) Files.move(tmp.toPath(), path.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally { tmp.delete() }
+        } catch (_: IOException) { /* The journal remains authoritative even on a full disk. */ }
     }
 }

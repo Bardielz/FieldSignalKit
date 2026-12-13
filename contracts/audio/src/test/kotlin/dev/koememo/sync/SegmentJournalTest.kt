@@ -72,4 +72,29 @@ class SegmentJournalTest {
             assertTrue("marker" in timeline.readText())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun dailyRestartReusesIndexButDamageChangesAndExpiryRescan() {
+        val dir = Files.createTempDirectory("archive").toFile()
+        try {
+            val cache = File(dir, "index")
+            val file = File(dir, "events.jsonl").apply { writeText(row("one")) }
+            val day = 86_400_000L
+            fun read(at: Long) = SegmentJournal(cache) { at }.snapshot(file).segments.map { it.name }
+            assertEquals(listOf("one.aac"), read(0))
+            val saved = cache.listFiles()!!.single()
+            val original = saved.readBytes()
+            assertEquals(listOf("one.aac"), read(day))
+            assertArrayEquals(original, saved.readBytes())
+            saved.writeBytes(original.copyOf(45))
+            assertEquals(listOf("one.aac"), read(day))
+            val rebuilt = saved.readBytes()
+            assertTrue(rebuilt.size > 45)
+            assertEquals(listOf("one.aac"), read(day * 9))
+            assertFalse(rebuilt.contentEquals(saved.readBytes()))
+            file.appendText(row("two"))
+            assertEquals(listOf("one.aac", "two.aac"), read(day * 9))
+            file.writeText(row("end"))
+            assertEquals(listOf("end.aac"), read(day * 9))
+        } finally { dir.deleteRecursively() }
+    }
 }
