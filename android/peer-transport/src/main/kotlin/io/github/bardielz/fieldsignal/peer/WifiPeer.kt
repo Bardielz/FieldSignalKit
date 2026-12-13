@@ -142,7 +142,13 @@ object WifiPeer {
     }
 
     @JvmOverloads
-    fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean, routeHints: Boolean = false): PeerStream? {
+    fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean, routeHints: Boolean = false): PeerStream? =
+        host(context, input, output, preferWifi, routeHints, false)
+
+    /** With an immediate outbound request, coalesce the decline byte and request in one flush.
+     * Never defer if the caller needs to read before writing its next message. */
+    fun host(context: Context, input: DataInputStream, output: DataOutputStream, preferWifi: Boolean,
+             routeHints: Boolean, deferDeclineFlush: Boolean): PeerStream? {
         val willing = input.readBoolean()
         val candidates = if (willing && routeHints) {
             fun readAddress(): InetAddress = InetAddress.getByAddress(ByteArray(4).also(input::readFully))
@@ -157,7 +163,11 @@ object WifiPeer {
             trySetup("listen") { identity.tls.serverSocketFactory.createServerSocket(0, 1, address) as SSLServerSocket }
         } }
         if (willing && preferWifi && candidates.isEmpty()) android.util.Log.i("PeerTransport", "no matching Wi-Fi subnet")
-        if (listener == null) { output.writeBoolean(false); output.flush(); return null }
+        if (listener == null) {
+            output.writeBoolean(false)
+            if (!deferDeclineFlush) output.flush()
+            return null
+        }
         listener.use {
             val host = it.inetAddress.hostAddress!!
             val authority = "$host:${it.localPort}"
